@@ -269,7 +269,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 def main() -> None:
     if TOKEN == "9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw":
-        raise RuntimeError("BOT_TOKEN muhit o'zgaruvchisini kiriting!")
+        raise RuntimeError("9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw")
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("section", section_cmd))
