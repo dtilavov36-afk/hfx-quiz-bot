@@ -225,8 +225,8 @@ async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAU
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await register_and_notify_user(update, context)
     await update.message.reply_text(
-        "Assalomu alaykum! **Hayot faoliyati xavfsizligi** fanidan Telegram Quiz (`Poll`) botga xush kelibsiz.\n\n"
-        "Savollar haqiqiy **Telegram Quiz** so‘rovnoma ko‘rinishida yuboriladi (`[1–38 | 1/38]` formatda).\n"
+        "Assalomu alaykum! **Hayot faoliyati xavfsizligi** fanidan Telegram Quiz  botga xush kelibsiz.\n\n"
+        "Savollar haqiqiy **Telegram Quiz** so‘rovnoma ko‘rinishida yuboriladi.\n"
         "Oraliqni tanlang:\n"
         "• **1–38** (1-bo'lim)\n"
         "• **39–76** (2-bo'lim)\n"
