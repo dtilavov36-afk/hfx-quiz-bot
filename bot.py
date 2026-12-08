@@ -1,7 +1,9 @@
 import asyncio
 import json
+import logging
 import os
 import random
+from datetime import datetime
 from telegram import Update, ReplyKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder,
@@ -12,9 +14,17 @@ from telegram.ext import (
     filters,
 )
 
+logging.basicConfig(level=logging.INFO)
+
 TOKEN = os.getenv("BOT_TOKEN", "9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw")
 QUESTIONS_FILE = "hfx_mcq_3_sections.json"
 STATE_FILE = "poll_user_state.json"
+
+# Admin ID(lar)ni muhit o'zgaruvchisidan olamiz (masalan: ADMIN_IDS="123456789,987654321")
+raw_admin_ids = os.getenv("ADMIN_IDS", "6792311422")
+ADMIN_IDS = {
+    int(x.strip()) for x in raw_admin_ids.split(",") if x.strip().isdigit()
+}
 
 with open(QUESTIONS_FILE, "r", encoding="utf-8") as f:
     ALL_QUESTIONS = json.load(f)
@@ -48,8 +58,12 @@ RANGES = {
 def load_state() -> dict:
     if os.path.exists(STATE_FILE):
         with open(STATE_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
+            data = json.load(f)
+            if isinstance(data, dict):
+                data.setdefault("sessions", {})
+                data.setdefault("known_users", {})
+                return data
+    return {"sessions": {}, "known_users": {}}
 
 
 def save_state(state: dict) -> None:
@@ -69,16 +83,70 @@ def main_menu_keyboard() -> ReplyKeyboardMarkup:
 
 
 def shorten_option(text: str, max_len: int = 96) -> str:
-    # Telegram Quiz variant uzunligi 100 belgidan oshmasligi shart
     text = " ".join(text.split())
     if len(text) <= max_len:
         return text
     return text[: max_len - 1].rstrip() + "…"
 
 
+async def notify_admins_new_user(user, context: ContextTypes.DEFAULT_TYPE, is_new: bool) -> None:
+    if not ADMIN_IDS or not user:
+        return
+
+    full_name = user.full_name or "Noma'lum"
+    username = f"@{user.username}" if user.username else "yo'q"
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    status_label = "🆕 *Yangi foydalanuvchi kirdi!*" if is_new else "🔁 *Foydalanuvchi botga qayta kirdi*"
+
+    msg = (
+        f"{status_label}
+"
+        f"• Ism: *{full_name}*
+"
+        f"• Username: {username}
+"
+        f"• ID: `{user.id}`
+"
+        f"• Vaqt: `{now_str}`"
+    )
+
+    for admin_id in ADMIN_IDS:
+        try:
+            await context.bot.send_message(
+                chat_id=admin_id,
+                text=msg,
+                parse_mode="Markdown",
+            )
+        except Exception as exc:
+            logging.warning(f"Adminga xabar yuborilmadi ({admin_id}): {exc}")
+
+
+async def register_and_notify_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    if not user:
+        return
+
+    user_id = str(user.id)
+    state = load_state()
+    known_users = state["known_users"]
+
+    is_new = user_id not in known_users
+    known_users[user_id] = {
+        "id": user.id,
+        "full_name": user.full_name or "",
+        "username": user.username or "",
+        "first_seen": known_users[user_id]["first_seen"] if not is_new else datetime.now().isoformat(),
+        "last_seen": datetime.now().isoformat(),
+    }
+    save_state(state)
+
+    if is_new:
+        await notify_admins_new_user(user, context, is_new=True)
+
+
 async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAULT_TYPE) -> None:
     state = load_state()
-    session = state.get(user_id)
+    session = state["sessions"].get(user_id)
     if not session:
         return
 
@@ -110,7 +178,6 @@ async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAU
     prefix = f"[{session['range_label']} | {idx + 1}/{total}] "
     raw_question = q["question"]
 
-    # Telegram poll savol matni 300 belgidan oshmasligi kerak
     max_q_len = 295 - len(prefix)
     if len(raw_question) > max_q_len:
         raw_question = raw_question[: max_q_len - 1].rstrip() + "…"
@@ -122,7 +189,6 @@ async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAU
         *[{"text": shorten_option(d), "is_correct": False} for d in q["distractors"]],
     ]
 
-    # Dublikat variant chiqmasligini ta'minlash
     seen = set()
     unique_options = []
     for opt in raw_options:
@@ -165,11 +231,12 @@ async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAU
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await register_and_notify_user(update, context)
     await update.message.reply_text(
         "Assalomu alaykum! **Hayot faoliyati xavfsizligi** fanidan Telegram Quiz (`Poll`) botga xush kelibsiz.
 
 "
-        "Savollar haqiqiy **Telegram Quiz** so‘rovnoma ko‘rinishida yuboriladi (`[1–38 | 1/50]` formatda).
+        "Savollar haqiqiy **Telegram Quiz** so‘rovnoma ko‘rinishida yuboriladi (`[1–38 | 1/38]` formatda).
 "
         "Oraliqni tanlang:
 "
@@ -185,7 +252,33 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+async def users_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    if not user or user.id not in ADMIN_IDS:
+        await update.message.reply_text("Bu buyruq faqat adminlar uchun.")
+        return
+
+    state = load_state()
+    known_users = state["known_users"]
+    total_users = len(known_users)
+
+    recent_items = sorted(
+        known_users.values(),
+        key=lambda item: item.get("first_seen", ""),
+        reverse=True,
+    )[:10]
+
+    lines = [f"👥 *Jami foydalanuvchilar soni:* *{total_users}*", "", "🆕 *Oxirgi 10 ta foydalanuvchi:*"]
+    for item in recent_items:
+        uname = f"@{item['username']}" if item.get("username") else "username yo'q"
+        lines.append(f"• {item.get('full_name') or 'Noma’lum'} ({uname}) — `{item['id']}`")
+
+    await update.message.reply_text("
+".join(lines), parse_mode="Markdown")
+
+
 async def begin_session(update: Update, context: ContextTypes.DEFAULT_TYPE, range_key: str) -> None:
+    await register_and_notify_user(update, context)
     user_id = str(update.effective_user.id)
     chat_id = update.effective_chat.id
     state = load_state()
@@ -194,7 +287,7 @@ async def begin_session(update: Update, context: ContextTypes.DEFAULT_TYPE, rang
     pool = list(cfg["questions"])
     random.shuffle(pool)
 
-    state[user_id] = {
+    state["sessions"][user_id] = {
         "chat_id": chat_id,
         "range_label": cfg["label"],
         "queue": [q["id"] for q in pool],
@@ -215,7 +308,7 @@ async def handle_poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     user_id = str(answer.user.id)
     state = load_state()
-    session = state.get(user_id)
+    session = state["sessions"].get(user_id)
 
     if not session or answer.poll_id != session.get("active_poll_id"):
         return
@@ -237,7 +330,7 @@ async def handle_poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user_id = str(update.effective_user.id)
-    session = load_state().get(user_id)
+    session = load_state()["sessions"].get(user_id)
     if not session:
         await update.message.reply_text("Sizda hali test statistikasi yo'q.", reply_markup=main_menu_keyboard())
         return
@@ -261,6 +354,7 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await register_and_notify_user(update, context)
     text = (update.message.text or "").strip()
     user_id = str(update.effective_user.id)
 
@@ -272,8 +366,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
     if text == "To'xtatish":
         state = load_state()
-        if user_id in state:
-            del state[user_id]
+        if user_id in state["sessions"]:
+            del state["sessions"][user_id]
             save_state(state)
         await update.message.reply_text("Test to'xtatildi.", reply_markup=main_menu_keyboard())
         return
@@ -294,6 +388,7 @@ def main() -> None:
 
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("users", users_cmd))
     app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(PollAnswerHandler(handle_poll_answer))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
