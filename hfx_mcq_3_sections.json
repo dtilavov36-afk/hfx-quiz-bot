@@ -1310,7 +1310,7 @@
   {
     "id": 110,
     "question": "Yadro bombasi qayerda portlatilganida eng kuchli radioaktiv zararlanish bo'ladi?",
-    "correct_answer": "Yer ustida / yer ostida (hujjatda: Havoda / Yer ostida)",
+    "correct_answer": "Havoda",
     "distractors": [
       "4 mart 1996 yil",
       "Fizikaviy, kimyoviy, biologik va psixofiziologik",
@@ -1334,7 +1334,7 @@
   {
     "id": 112,
     "question": "\"Mehnatni muhofaza qilish to'g'risida\"gi O'zbekiston Respublikasi Qonuni qachon qabul qilingan?",
-    "correct_answer": "1993 yil 6 may (yoki 2016 yil 22 sentyabr yangi tahriri)",
+    "correct_answer": "1995 yil 4 may",
     "distractors": [
       "1995 yil 21 dekabr",
       "1996 yil 4 mart",
