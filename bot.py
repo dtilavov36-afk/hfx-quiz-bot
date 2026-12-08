@@ -268,8 +268,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 
 def main() -> None:
-    if TOKEN == "9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw":
-        raise RuntimeError("9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw")
+    if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
+        raise RuntimeError("BOT_TOKEN muhit o'zgaruvchisini kiriting!")
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("section", section_cmd))
@@ -279,7 +279,6 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     print("Tugmali quiz bot ishga tushdi...")
     app.run_polling()
-
 
 if __name__ == "__main__":
     main()
