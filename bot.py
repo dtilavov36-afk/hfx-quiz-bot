@@ -20,7 +20,6 @@ TOKEN = os.getenv("BOT_TOKEN", "9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw")
 QUESTIONS_FILE = "hfx_mcq_3_sections.json"
 STATE_FILE = "poll_user_state.json"
 
-# Admin ID(lar)ni muhit o'zgaruvchisidan olamiz (masalan: ADMIN_IDS="123456789,987654321")
 raw_admin_ids = os.getenv("ADMIN_IDS", "6792311422")
 ADMIN_IDS = {
     int(x.strip()) for x in raw_admin_ids.split(",") if x.strip().isdigit()
@@ -99,14 +98,10 @@ async def notify_admins_new_user(user, context: ContextTypes.DEFAULT_TYPE, is_ne
     status_label = "🆕 *Yangi foydalanuvchi kirdi!*" if is_new else "🔁 *Foydalanuvchi botga qayta kirdi*"
 
     msg = (
-        f"{status_label}
-"
-        f"• Ism: *{full_name}*
-"
-        f"• Username: {username}
-"
-        f"• ID: `{user.id}`
-"
+        f"{status_label}\n"
+        f"• Ism: *{full_name}*\n"
+        f"• Username: {username}\n"
+        f"• ID: `{user.id}`\n"
         f"• Vaqt: `{now_str}`"
     )
 
@@ -161,12 +156,9 @@ async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAU
         await context.bot.send_message(
             chat_id=chat_id,
             text=(
-                f"🏁 *Test yakunlandi!* [{session['range_label']}]
-"
-                f"• To'g'ri javoblar: *{correct} / {total}*
-"
-                f"• Xato javoblar: *{wrong}*
-"
+                f"🏁 *Test yakunlandi!* [{session['range_label']}]\n"
+                f"• To'g'ri javoblar: *{correct} / {total}*\n"
+                f"• Xato javoblar: *{wrong}*\n"
                 f"• Natija: *{pct}%*"
             ),
             reply_markup=main_menu_keyboard(),
@@ -233,19 +225,12 @@ async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAU
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await register_and_notify_user(update, context)
     await update.message.reply_text(
-        "Assalomu alaykum! **Hayot faoliyati xavfsizligi** fanidan Telegram Quiz (`Poll`) botga xush kelibsiz.
-
-"
-        "Savollar haqiqiy **Telegram Quiz** so‘rovnoma ko‘rinishida yuboriladi (`[1–38 | 1/38]` formatda).
-"
-        "Oraliqni tanlang:
-"
-        "• **1–38** (1-bo'lim)
-"
-        "• **39–76** (2-bo'lim)
-"
-        "• **77–113** (3-bo'lim)
-"
+        "Assalomu alaykum! **Hayot faoliyati xavfsizligi** fanidan Telegram Quiz (`Poll`) botga xush kelibsiz.\n\n"
+        "Savollar haqiqiy **Telegram Quiz** so‘rovnoma ko‘rinishida yuboriladi (`[1–38 | 1/38]` formatda).\n"
+        "Oraliqni tanlang:\n"
+        "• **1–38** (1-bo'lim)\n"
+        "• **39–76** (2-bo'lim)\n"
+        "• **77–113** (3-bo'lim)\n"
         "• **1–113** (Barcha savollar)",
         reply_markup=main_menu_keyboard(),
         parse_mode="Markdown",
@@ -273,8 +258,7 @@ async def users_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         uname = f"@{item['username']}" if item.get("username") else "username yo'q"
         lines.append(f"• {item.get('full_name') or 'Noma’lum'} ({uname}) — `{item['id']}`")
 
-    await update.message.reply_text("
-".join(lines), parse_mode="Markdown")
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
 
 
 async def begin_session(update: Update, context: ContextTypes.DEFAULT_TYPE, range_key: str) -> None:
@@ -339,14 +323,10 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     total = len(session["queue"])
     pct = round((session["correct"] / answered) * 100, 1) if answered else 0
     await update.message.reply_text(
-        f"📊 *Statistika* [{session['range_label']}]:
-"
-        f"• Ishlangan savollar: *{answered} / {total}*
-"
-        f"• To'g'ri: *{session['correct']}*
-"
-        f"• Xato: *{session['wrong']}*
-"
+        f"📊 *Statistika* [{session['range_label']}]:\n"
+        f"• Ishlangan savollar: *{answered} / {total}*\n"
+        f"• To'g'ri: *{session['correct']}*\n"
+        f"• Xato: *{session['wrong']}*\n"
         f"• Aniqlik: *{pct}%*",
         reply_markup=main_menu_keyboard(),
         parse_mode="Markdown",
