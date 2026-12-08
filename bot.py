@@ -1,41 +1,48 @@
+import asyncio
 import json
 import os
 import random
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
+from telegram import Update, ReplyKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
-    CallbackQueryHandler,
     MessageHandler,
+    PollAnswerHandler,
     ContextTypes,
     filters,
 )
 
 TOKEN = os.getenv("BOT_TOKEN", "9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw")
 QUESTIONS_FILE = "hfx_mcq_3_sections.json"
-STATE_FILE = "user_state.json"
+STATE_FILE = "poll_user_state.json"
 
 with open(QUESTIONS_FILE, "r", encoding="utf-8") as f:
     ALL_QUESTIONS = json.load(f)
 
 Q_MAP = {q["id"]: q for q in ALL_QUESTIONS}
 
-SECTIONS = {
-    1: {
-        "title": "1-bo'lim: Xavflar tasnifi, asosiy tushunchalar va xavfsizlik tamoyillari",
-        "questions": [q for q in ALL_QUESTIONS if q["section_id"] == 1],
+RANGES = {
+    "1–38": {
+        "label": "1–38",
+        "title": "1-bo'lim (1–38)",
+        "questions": [q for q in ALL_QUESTIONS if 1 <= q["id"] <= 38],
     },
-    2: {
-        "title": "2-bo'lim: FVDT, yong'in/elektr xavfsizligi, shovqin, chang va mikroiqlim",
-        "questions": [q for q in ALL_QUESTIONS if q["section_id"] == 2],
+    "39–76": {
+        "label": "39–76",
+        "title": "2-bo'lim (39–76)",
+        "questions": [q for q in ALL_QUESTIONS if 39 <= q["id"] <= 76],
     },
-    3: {
-        "title": "3-bo'lim: Birinchi tibbiy yordam, jarohatlar, radiatsiya va huquqiy asoslar",
-        "questions": [q for q in ALL_QUESTIONS if q["section_id"] == 3],
+    "77–113": {
+        "label": "77–113",
+        "title": "3-bo'lim (77–113)",
+        "questions": [q for q in ALL_QUESTIONS if 77 <= q["id"] <= 113],
+    },
+    "1–113": {
+        "label": "1–113",
+        "title": "Barcha savollar (1–113)",
+        "questions": list(ALL_QUESTIONS),
     },
 }
-
-LETTERS = ["A", "B", "C", "D"]
 
 
 def load_state() -> dict:
@@ -53,179 +60,202 @@ def save_state(state: dict) -> None:
 def main_menu_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         [
-            ["1-bo'lim (1–38)", "2-bo'lim (39–76)"],
-            ["3-bo'lim (77–113)", "Barcha bo'limlar (1–113)"],
-            ["Statistika", "Testni to'xtatish"],
+            ["1–38", "39–76"],
+            ["77–113", "1–113"],
+            ["Statistika", "To'xtatish"],
         ],
         resize_keyboard=True,
     )
 
 
-def build_question_message(session: dict) -> tuple[str, InlineKeyboardMarkup]:
-    q_id = session["queue"][session["index"]]
-    q = Q_MAP[q_id]
-
-    # Har safar savol chiqqanda 4 ta variantning joyini tasodifiy aralashtiramiz
-    options = [
-        {"text": q["correct_answer"], "is_correct": True},
-        *[{"text": d, "is_correct": False} for d in q["distractors"]],
-    ]
-    random.shuffle(options)
-
-    # Joriy savol uchun aralashtirilgan variantlarni saqlaymiz
-    session["current_options"] = options
-
-    lines = [
-        f"📌 *{session['section_title']}*",
-        f"Savol *{session['index'] + 1} / {len(session['queue'])}* (№{q['id']}):",
-        "",
-        f"*{q['question']}*",
-        "",
-    ]
-
-    buttons = []
-    row = []
-    for idx, opt in enumerate(options):
-        letter = LETTERS[idx]
-        lines.append(f"*{letter}.* {opt['text']}")
-        row.append(InlineKeyboardButton(letter, callback_data=f"ans:{idx}"))
-        if len(row) == 2:
-            buttons.append(row)
-            row = []
-    if row:
-        buttons.append(row)
-
-    return "\n".join(lines), InlineKeyboardMarkup(buttons)
+def shorten_option(text: str, max_len: int = 96) -> str:
+    # Telegram Quiz variant uzunligi 100 belgidan oshmasligi shart
+    text = " ".join(text.split())
+    if len(text) <= max_len:
+        return text
+    return text[: max_len - 1].rstrip() + "…"
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = (
-        "Assalomu alaykum! **Hayot faoliyati xavfsizligi** fanidan tugmali quiz botga xush kelibsiz.\n\n"
-        "Savollar 3 ta bo'limga ajratilgan (jami 113 ta savol). Har bir savolda *A, B, C, D* variantlarning joyi "
-        "har safar tasodifiy o'zgarib turadi:\n"
-        "• **1-bo'lim (1–38):** Xavflar tasnifi, asosiy tushunchalar va xavfsizlik tamoyillari\n"
-        "• **2-bo'lim (39–76):** FVDT, yong'in/elektr xavfsizligi, shovqin, chang va mikroiqlim\n"
-        "• **3-bo'lim (77–113):** Birinchi tibbiy yordam, jarohatlar, radiatsiya va huquqiy asoslar\n\n"
-        "Quyidagi menyudan bo'limni tanlang."
-    )
-    await update.message.reply_text(text, reply_markup=main_menu_keyboard(), parse_mode="Markdown")
-
-
-async def start_section(update: Update, context: ContextTypes.DEFAULT_TYPE, sec_id: int | None) -> None:
-    user_id = str(update.effective_user.id)
-    state = load_state()
-
-    if sec_id is None:
-        pool = list(ALL_QUESTIONS)
-        sec_title = "Barcha bo'limlar (1–113)"
-    else:
-        pool = list(SECTIONS[sec_id]["questions"])
-        sec_title = SECTIONS[sec_id]["title"]
-
-    random.shuffle(pool)
-    state[user_id] = {
-        "section_title": sec_title,
-        "queue": [q["id"] for q in pool],
-        "index": 0,
-        "correct": 0,
-        "wrong": 0,
-        "current_options": [],
-    }
-
-    msg_text, markup = build_question_message(state[user_id])
-    save_state(state)
-
-    await update.message.reply_text(
-        msg_text,
-        reply_markup=markup,
-        parse_mode="Markdown",
-    )
-
-
-async def section_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if context.args and context.args[0] in {"1", "2", "3"}:
-        await start_section(update, context, int(context.args[0]))
-    else:
-        await update.message.reply_text("Foydalanish: `/section 1`, `/section 2`, `/section 3` yoki `/all`", parse_mode="Markdown")
-
-
-async def all_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await start_section(update, context, None)
-
-
-async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    user_id = str(update.effective_user.id)
-    state = load_state().get(user_id)
-    if not state:
-        await update.message.reply_text("Sizda hali faol yoki yakunlangan test statistikasi yo'q.")
-        return
-
-    total_answered = state["correct"] + state["wrong"]
-    pct = round((state["correct"] / total_answered) * 100, 1) if total_answered else 0
-    await update.message.reply_text(
-        f"📊 *Natijalar:*\n"
-        f"• Bo'lim: {state['section_title']}\n"
-        f"• To'g'ri javoblar: *{state['correct']}*\n"
-        f"• Xato javoblar: *{state['wrong']}*\n"
-        f"• Aniqlik: *{pct}%* ({total_answered}/{len(state['queue'])})",
-        parse_mode="Markdown",
-    )
-
-
-async def handle_answer_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    query = update.callback_query
-    await query.answer()
-
-    user_id = str(update.effective_user.id)
+async def send_next_poll(chat_id: int, user_id: str, context: ContextTypes.DEFAULT_TYPE) -> None:
     state = load_state()
     session = state.get(user_id)
-
-    if not session or session["index"] >= len(session["queue"]):
-        await query.edit_message_text("Test sessiyasi topilmadi yoki yakunlangan. Yangi test boshlash uchun menyudan bo'lim tanlang.")
+    if not session:
         return
 
-    try:
-        chosen_idx = int(query.data.split(":", 1)[1])
-    except (IndexError, ValueError):
-        return
+    idx = session["index"]
+    queue = session["queue"]
+    total = len(queue)
 
-    options = session.get("current_options", [])
-    if chosen_idx < 0 or chosen_idx >= len(options):
-        return
-
-    chosen_opt = options[chosen_idx]
-    q = Q_MAP[session["queue"][session["index"]]]
-
-    if chosen_opt["is_correct"]:
-        session["correct"] += 1
-        feedback = f"✅ *To'g'ri!* ({LETTERS[chosen_idx]} — _{chosen_opt['text']}_)"
-    else:
-        session["wrong"] += 1
-        feedback = (
-            f"❌ *Noto'g'ri.* Siz *{LETTERS[chosen_idx]}* ni tanladingiz.\n"
-            f"To'g'ri javob: _{q['correct_answer']}_"
-        )
-
-    session["index"] += 1
-    if session["index"] >= len(session["queue"]):
-        save_state(state)
-        total = len(session["queue"])
-        pct = round((session["correct"] / total) * 100, 1)
-        await query.edit_message_text(
-            f"{feedback}\n\n🏁 *Test yakunlandi!*\n"
-            f"• To'g'ri: *{session['correct']} / {total}*\n"
-            f"• Xato: *{session['wrong']}*\n"
-            f"• Natija: *{pct}%*",
+    if idx >= total:
+        correct = session["correct"]
+        wrong = session["wrong"]
+        pct = round((correct / total) * 100, 1) if total else 0
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=(
+                f"🏁 *Test yakunlandi!* [{session['range_label']}]
+"
+                f"• To'g'ri javoblar: *{correct} / {total}*
+"
+                f"• Xato javoblar: *{wrong}*
+"
+                f"• Natija: *{pct}%*"
+            ),
+            reply_markup=main_menu_keyboard(),
             parse_mode="Markdown",
         )
         return
 
-    next_text, next_markup = build_question_message(session)
+    q = Q_MAP[queue[idx]]
+    prefix = f"[{session['range_label']} | {idx + 1}/{total}] "
+    raw_question = q["question"]
+
+    # Telegram poll savol matni 300 belgidan oshmasligi kerak
+    max_q_len = 295 - len(prefix)
+    if len(raw_question) > max_q_len:
+        raw_question = raw_question[: max_q_len - 1].rstrip() + "…"
+
+    question_text = f"{prefix}{raw_question}"
+
+    raw_options = [
+        {"text": shorten_option(q["correct_answer"]), "is_correct": True},
+        *[{"text": shorten_option(d), "is_correct": False} for d in q["distractors"]],
+    ]
+
+    # Dublikat variant chiqmasligini ta'minlash
+    seen = set()
+    unique_options = []
+    for opt in raw_options:
+        key = opt["text"].lower()
+        if key not in seen:
+            seen.add(key)
+            unique_options.append(opt)
+
+    fallback_pool = [
+        "Yuqoridagilarning barchasi",
+        "Hech biri to'g'ri emas",
+        "Faqat birinchi javob to'g'ri",
+        "Ma'lumot ko'rsatilmagan",
+    ]
+    for fb in fallback_pool:
+        if len(unique_options) >= 4:
+            break
+        if fb.lower() not in seen:
+            seen.add(fb.lower())
+            unique_options.append({"text": fb, "is_correct": False})
+
+    unique_options = unique_options[:4]
+    random.shuffle(unique_options)
+
+    correct_option_id = next(i for i, o in enumerate(unique_options) if o["is_correct"])
+    option_strings = [o["text"] for o in unique_options]
+
+    poll_msg = await context.bot.send_poll(
+        chat_id=chat_id,
+        question=question_text,
+        options=option_strings,
+        type="quiz",
+        correct_option_id=correct_option_id,
+        is_anonymous=False,
+    )
+
+    session["active_poll_id"] = poll_msg.poll.id
+    session["active_correct_id"] = correct_option_id
     save_state(state)
 
-    await query.edit_message_text(
-        f"{feedback}\n\n━━━━━━━━━━━━━━━━━━━━\n\n{next_text}",
-        reply_markup=next_markup,
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text(
+        "Assalomu alaykum! **Hayot faoliyati xavfsizligi** fanidan Telegram Quiz (`Poll`) botga xush kelibsiz.
+
+"
+        "Savollar haqiqiy **Telegram Quiz** so‘rovnoma ko‘rinishida yuboriladi (`[1–38 | 1/50]` formatda).
+"
+        "Oraliqni tanlang:
+"
+        "• **1–38** (1-bo'lim)
+"
+        "• **39–76** (2-bo'lim)
+"
+        "• **77–113** (3-bo'lim)
+"
+        "• **1–113** (Barcha savollar)",
+        reply_markup=main_menu_keyboard(),
+        parse_mode="Markdown",
+    )
+
+
+async def begin_session(update: Update, context: ContextTypes.DEFAULT_TYPE, range_key: str) -> None:
+    user_id = str(update.effective_user.id)
+    chat_id = update.effective_chat.id
+    state = load_state()
+
+    cfg = RANGES[range_key]
+    pool = list(cfg["questions"])
+    random.shuffle(pool)
+
+    state[user_id] = {
+        "chat_id": chat_id,
+        "range_label": cfg["label"],
+        "queue": [q["id"] for q in pool],
+        "index": 0,
+        "correct": 0,
+        "wrong": 0,
+        "active_poll_id": None,
+        "active_correct_id": None,
+    }
+    save_state(state)
+    await send_next_poll(chat_id=chat_id, user_id=user_id, context=context)
+
+
+async def handle_poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    answer = update.poll_answer
+    if not answer or not answer.user:
+        return
+
+    user_id = str(answer.user.id)
+    state = load_state()
+    session = state.get(user_id)
+
+    if not session or answer.poll_id != session.get("active_poll_id"):
+        return
+
+    chosen = answer.option_ids[0] if answer.option_ids else None
+    if chosen is not None:
+        if chosen == session.get("active_correct_id"):
+            session["correct"] += 1
+        else:
+            session["wrong"] += 1
+
+    session["index"] += 1
+    session["active_poll_id"] = None
+    chat_id = session["chat_id"]
+    save_state(state)
+
+    await send_next_poll(chat_id=chat_id, user_id=user_id, context=context)
+
+
+async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user_id = str(update.effective_user.id)
+    session = load_state().get(user_id)
+    if not session:
+        await update.message.reply_text("Sizda hali test statistikasi yo'q.", reply_markup=main_menu_keyboard())
+        return
+
+    answered = session["correct"] + session["wrong"]
+    total = len(session["queue"])
+    pct = round((session["correct"] / answered) * 100, 1) if answered else 0
+    await update.message.reply_text(
+        f"📊 *Statistika* [{session['range_label']}]:
+"
+        f"• Ishlangan savollar: *{answered} / {total}*
+"
+        f"• To'g'ri: *{session['correct']}*
+"
+        f"• Xato: *{session['wrong']}*
+"
+        f"• Aniqlik: *{pct}%*",
+        reply_markup=main_menu_keyboard(),
         parse_mode="Markdown",
     )
 
@@ -234,34 +264,22 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     text = (update.message.text or "").strip()
     user_id = str(update.effective_user.id)
 
-    if text == "1-bo'lim (1–38)":
-        await start_section(update, context, 1)
-        return
-    if text == "2-bo'lim (39–76)":
-        await start_section(update, context, 2)
-        return
-    if text == "3-bo'lim (77–113)":
-        await start_section(update, context, 3)
-        return
-    if text == "Barcha bo'limlar (1–113)":
-        await start_section(update, context, None)
+    if text in RANGES:
+        await begin_session(update, context, text)
         return
     if text == "Statistika":
         await stats_cmd(update, context)
         return
-    if text == "Testni to'xtatish":
+    if text == "To'xtatish":
         state = load_state()
         if user_id in state:
             del state[user_id]
             save_state(state)
-        await update.message.reply_text(
-            "Test to'xtatildi. Yangi bo'limni menyudan tanlashingiz mumkin.",
-            reply_markup=main_menu_keyboard(),
-        )
+        await update.message.reply_text("Test to'xtatildi.", reply_markup=main_menu_keyboard())
         return
 
     await update.message.reply_text(
-        "Javob berish uchun savol ostidagi *A, B, C, D* tugmalardan birini bosing.",
+        "Test boshlash uchun menyudan savollar oralig'ini tanlang (masalan: `1–38`, `39–76`, `77–113`, `1–113`).",
         reply_markup=main_menu_keyboard(),
         parse_mode="Markdown",
     )
@@ -270,15 +288,18 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 def main() -> None:
     if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
         raise RuntimeError("BOT_TOKEN muhit o'zgaruvchisini kiriting!")
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("section", section_cmd))
-    app.add_handler(CommandHandler("all", all_cmd))
     app.add_handler(CommandHandler("stats", stats_cmd))
-    app.add_handler(CallbackQueryHandler(handle_answer_callback, pattern=r"^ans:"))
+    app.add_handler(PollAnswerHandler(handle_poll_answer))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-    print("Tugmali quiz bot ishga tushdi...")
+    print("Telegram Quiz (Poll) bot ishga tushdi...")
     app.run_polling()
+
 
 if __name__ == "__main__":
     main()
