@@ -16,7 +16,7 @@ from telegram.ext import (
 
 logging.basicConfig(level=logging.INFO)
 
-TOKEN = os.getenv("BOT_TOKEN", "9140366124:AAH9dnT8ZiR6ZY3DZ6avksEE3sl1VXFSONw")
+TOKEN = os.getenv("BOT_TOKEN", "9140366124:AAGU9I8o4hzplpPqC7QmzEcKz6KiKZVM7GM")
 QUESTIONS_FILE = "hfx_mcq_3_sections.json"
 STATE_FILE = "poll_user_state.json"
 
