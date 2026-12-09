@@ -357,11 +357,48 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         reply_markup=main_menu_keyboard(),
         parse_mode="Markdown",
     )
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        return
+
+
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        return
+
+
+def start_health_server() -> None:
+    port = int(os.environ.get("PORT", "10000"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    logging.info(f"HTTP health server listening on 0.0.0.0:{port}")
 
 def main() -> None:
     if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
         raise RuntimeError("BOT_TOKEN muhit o'zgaruvchisini kiriting!")
+
+    start_health_server()
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
